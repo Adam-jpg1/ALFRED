@@ -1,4 +1,4 @@
-# ALFRED · local engineering preview
+# ALFRED · personal assistant preview
 
 On Ubuntu with Docker Compose v2 and OpenSSL, run `sh setup.sh` from this checkout.
 It lists hardware and ALSA devices (install alsa-utils for audio inventory),
@@ -13,7 +13,7 @@ export TOKEN generated with openssl rand -hex 32 and run
 `python -m uvicorn core:app` with one process. Native state is alfred.db.
 Set MODELS to comma-separated installed Ollama model names in fallback order.
 OLLAMA defaults to local port 11434. Containers require an explicitly reachable
-trusted private Ollama URL. Only conversation turns go to that endpoint.
+trusted private Ollama URL. See personal data controls below.
 No cloud billing or executable model actions are enabled.
 
 Use ＋ to create a project and + Child to attach text documents, memories,
@@ -43,13 +43,38 @@ and simulation created. One metre case error 1.28e-9 rad. simulate(1)
 best of three batches of five averaged 9.33 ms per call.
 No live model, Docker deployment, physical reboot or NUC tests performed.
 
-Next milestones in order
-1. Device sessions, audit, budgets, cloud routing and durable workflow controls.
-2. PostgreSQL/vector retrieval, graph editing, scalable GPU view and workspaces.
-3. Local wake word, Jabra audio and speech.
-4. Paired companion and approved application adapters.
-5. Private mobile PWA and notifications.
-6. CAD, Fusion and isolated repository editor and tests.
-7. Reproducible research pipelines, reports and specialist agents.
-8. Council verification and measured routing.
-9. Security review, backup drills, load and physical acceptance testing.
+## Personal data controls
+
+Chat opens the newest conversation. These commands work locally without an AI model.
+
+- Remember that I prefer diagrams
+- Remind me in 20 minutes to check the oven
+- Show my reminders
+
+The timer accepts seconds, minutes, hours or days. The worker checks every
+half second while running and catches up after restart. The Reminders button
+shows a due count during the next successful three-second refresh. Open it
+to see local times or mark items done. No push or audio alerts. Use a
+separate alarm for critical events.
+
+Vault lists notes and memories. Save revision preserves earlier values.
+Load a version and save again to restore it. Forget deletes an unlinked
+memory and its revisions. Chat transcripts remain separate and may still
+contain that information. Export JSON includes private history and settings.
+Store it securely. Search matches current graph node fields.
+
+Settings controls the system prompt and optional retrieval. Ordinary chat
+sends the current prompt, settings and up to 20 previous non-command messages
+to the configured endpoint. Opting in adds up to three excerpts of 800
+characters each plus titles ranked by overlapping words. Answers may retain
+those details in subsequent chat history. Only use trusted endpoints.
+Commands are parsed from direct input. Model output cannot execute commands.
+
+## Architecture
+
+    Browser → FastAPI bearer authentication → SQLite graph, chat, profile
+                                         ↳ local commands → agenda
+                                         ↳ ordinary chat → configured Ollama
+    Background worker → SQLite deadlines and bounded pendulum jobs
+
+See [progress log](PROGRESS.md) for acceptance coverage and roadmap.

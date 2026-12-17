@@ -50,3 +50,19 @@ class Personal(unittest.TestCase):
         self.assertEqual(len(self.graph()["revisions"]),1)
         self.api.delete("/memory/2")
         self.assertFalse(self.graph()["revisions"])
+
+    def test_ollama_contract(self):
+        import httpx
+        from unittest.mock import AsyncMock
+        self.say("Remember that I prefer diagrams")
+        request = httpx.Request("POST","http://localhost/api/chat")
+        response = httpx.Response(200,request=request,json={"message":{"content":"Test fixture"}})
+        with patch.dict(os.environ,MODELS="first,second"), patch.object(
+            httpx.AsyncClient,"post",new_callable=AsyncMock,
+            side_effect=[httpx.TimeoutException("timeout"),response,response]
+        ) as post:
+            self.assertEqual(self.api.post("/chat/1",content="Explain diagrams").json(),"second")
+            self.assertNotIn("prefer diagrams",str(post.await_args))
+            self.api.post("/chat/1",content="Continue")
+            messages=post.await_args.kwargs["json"]["messages"]
+            self.assertEqual([m["role"] for m in messages],["system","user","assistant","user"])
