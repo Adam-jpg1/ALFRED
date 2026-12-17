@@ -1,0 +1,16 @@
+services:
+  core:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]
+    restart: unless-stopped
+    environment:
+      TOKEN: ${TOKEN:?Generate a token first}
+      MODELS: ${MODELS:-}
+      OLLAMA: ${OLLAMA:-http://127.0.0.1:11434}
+    volumes: ["state:/data"]
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 512m
+    cpus: 1
+volumes:
+  state:

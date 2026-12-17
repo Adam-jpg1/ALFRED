@@ -1,0 +1,113 @@
+<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALFRED · Universe</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#040712;color:#edf4ff;font:15px system-ui;color-scheme:dark}canvas{position:fixed;inset:0;touch-action:none;background:radial-gradient(ellipse at 44% 47%,#101c39,transparent 55%),radial-gradient(ellipse at bottom left,#201538,transparent 56%)}
+header,aside,footer,dialog{position:fixed;background:#0b1121ef;border:1px solid #263349;border-radius:16px;padding:16px}
+header{top:16px;left:16px;display:flex;align-items:center;gap:12px;max-width:calc(100% - 32px)}b{letter-spacing:4px}aside{right:16px;top:100px;width:min(320px,95vw);max-height:70vh;overflow:auto}footer{bottom:16px;left:16px;font-size:12px;color:#b4c3df}
+button,input,select,textarea{font:inherit;padding:9px;color:inherit;background:#141f35;border:1px solid #324264;border-radius:9px;min-width:0}button{cursor:pointer}button:hover{background:#274473}form{display:grid;gap:10px}form button{background:#285bcc}small{color:#93baff}p{white-space:pre-wrap;overflow-wrap:anywhere}dialog::backdrop{background:#040612bd}h2{overflow-wrap:anywhere}#err{position:fixed;bottom:70px;left:16px;color:#ffc684;background:#101323}
+@media(max-width:680px){aside{top:auto;bottom:10px;max-height:40vh}footer{display:none}header{padding:8px;gap:4px}b{letter-spacing:1px}}
+</style>
+<canvas></canvas>
+<header><b>ALFRED</b><input id="search" placeholder="Search universe  /"><button id="flat">2D</button><button id="add">＋</button></header>
+<footer>Drag to orbit　·　Shift + drag to pan　·　Scroll to zoom　·　Esc to reset</footer>
+<aside hidden></aside><div id="err"></div>
+<dialog><form id="login"><b>ALFRED</b><h2>Connect to Core</h2><input type="password" required placeholder="Access key"><button>Connect</button><small></small></form></dialog>
+<script>
+const $=s=>document.querySelector(s),canvas=$('canvas'),ctx=canvas.getContext('2d'),panel=$('aside')
+let token='',data={nodes:[],links:[],messages:[]},selected=0,angle=0,tilt=.25,zoom=1,x=0,y=0,flat=false,points=[],drag,last=''
+$('dialog').showModal()
+async function api(path,method='GET',body){
+ const res=await fetch(path,{method,body,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}})
+ if(!res.ok)throw Error(JSON.stringify((await res.json()).detail))
+ return res.json()
+}
+async function refresh(){
+ data=await api('/graph')
+ $('#err').textContent=''
+ draw()
+ const state=JSON.stringify(data)
+ if(last!==state && !panel.querySelector('form') && selected) inspect(selected)
+ last=state
+}
+$('#login').onsubmit=async e=>{
+ e.preventDefault()
+ token=$('#login input').value
+ try{await refresh();$('dialog').close();$('#login').reset();setInterval(()=>refresh().catch(error=>$('#err').textContent='Disconnected · '+error),3000)}
+ catch(error){$('#login small').textContent=error}
+}
+function draw(){
+ let w=innerWidth,h=innerHeight,d=Math.min(devicePixelRatio,1.5)
+ canvas.width=w*d;canvas.height=h*d;canvas.style.width=w+'px';canvas.style.height=h+'px';ctx.scale(d,d)
+ const q=$('#search').value.toLowerCase(), groups=new Map(),pos=new Map()
+ const core={id:0,title:'ALFRED',kind:'core'}
+ for(const n of data.nodes){let k=n.parent||0;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(n)}
+ function place(n,a,b,c,depth){
+  const u=a*Math.cos(angle)-c*Math.sin(angle),v=a*Math.sin(angle)+c*Math.cos(angle)
+  const z=flat?0:v*Math.cos(tilt)+b*Math.sin(tilt),scale=zoom*700/Math.max(180,700-z)
+  pos.set(n.id,{n,X:w*(w>750?.41:.5)+x+u*scale,Y:h*.47+y+(flat?b:b*Math.cos(tilt)-v*Math.sin(tilt))*scale,z,r:Math.max(5,(depth?16/Math.sqrt(depth):31)*scale)})
+  const children=groups.get(n.id)||[]
+  children.forEach((child,i)=>{
+   const t=i*6.283185/children.length+n.id*2.4-.8,r=Math.min(w,h)*.31/Math.pow(1.85,depth)
+   place(child,a+r*Math.cos(t),b+r*Math.sin(t),c+(flat?0:r*.45*Math.sin(2*t)),depth+1)
+  })
+ }
+ place(core,0,0,0,0)
+ function line(a,b,color){ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(a.X,a.Y);ctx.lineTo(b.X,b.Y);ctx.stroke()}
+ for(const n of data.nodes)line(pos.get(n.parent||0),pos.get(n.id),'#436493')
+ for(const l of data.links)line(pos.get(l.src),pos.get(l.dst),'#ac87fa')
+ points=[...pos.values()].sort((a,b)=>a.z-b.z)
+ ctx.textAlign='center';ctx.font='13px system-ui'
+ for(const {n,X,Y,r} of points){
+ const color=n.state==='running'?'#ffbb69':n.kind==='project'?'#ba93ff':'#56b7ff'
+ ctx.globalAlpha=q&&!JSON.stringify(n).toLowerCase().includes(q)?.23:1
+ const g=ctx.createRadialGradient(X-r*.32,Y-r*.4,0,X,Y,r)
+ g.addColorStop(0,'white');g.addColorStop(.45,color);g.addColorStop(1,'#182658')
+ ctx.shadowColor=color;ctx.shadowBlur=20;ctx.fillStyle=g;ctx.beginPath();ctx.arc(X,Y,r,0,7);ctx.fill();ctx.shadowBlur=0
+ if(n.id===selected){ctx.strokeStyle='#a1ccff';ctx.beginPath();ctx.arc(X,Y,r+6,0,7);ctx.stroke()}
+ ctx.fillStyle='#deeaff';ctx.fillText(n.title,X,Y+r+23)
+ }
+ ctx.globalAlpha=1
+ if(!data.nodes.length)ctx.fillText('Create your first project with ＋',w*(w>750?.41:.5)+x,h*.47+y+90)
+}
+function el(tag,text,fn){
+ const item=document.createElement(tag);item.textContent=text;if(fn)item.onclick=fn;panel.append(item);return item
+}
+function openPanel(){panel.hidden=false;panel.replaceChildren();el('button','×',()=>{panel.hidden=true;panel.replaceChildren();selected=0;draw()})}
+function inspect(id){
+ selected=id;draw();openPanel()
+ const n=data.nodes.find(n=>n.id===id)
+ if(!n){el('h2','Universe');el('p',data.nodes.length+' objects');for(const a of data.nodes)el('button',a.title,()=>inspect(a.id));return}
+ el('button','↑ Parent',()=>inspect(n.parent||0))
+ el('h2',n.title);el('small',n.kind+' · '+new Date(n.created*1000).toLocaleString())
+ el('p',n.body);if(n.state)el('p',n.state+' '+(n.result||''))
+ for(const a of data.nodes.filter(a=>a.parent===id))el('button',a.title,()=>inspect(a.id))
+ for(const l of data.links.filter(l=>l.src===id||l.dst===id)){
+ const a=data.nodes.find(a=>a.id===(l.src===id?l.dst:l.src))
+ el('button',(l.src===id?'→ ':'← ')+l.relation+' '+a.title,()=>inspect(a.id))}
+ el('button','+ Child',()=>create(id))
+ if(n.kind==='memory')el('button','Forget',async()=>{if(confirm('Delete memory?')){await api('/memory/'+id,'DELETE');selected=0;await refresh();inspect(0)}})
+ if(n.kind==='conversation'){
+ for(const m of data.messages.filter(m=>m.thread===id))el('p',m.role+' · '+m.content)
+ const f=el('form','');f.innerHTML='<textarea required></textarea><button>Send</button>'
+ f.onsubmit=async e=>{e.preventDefault();f.lastChild.disabled=true;try{await api('/chat/'+id,'POST',f.firstChild.value);await refresh();inspect(id)}finally{f.lastChild.disabled=false}}
+ }
+}
+function create(parent){
+ openPanel();el('h2',parent?'Add child':'Add to universe')
+ const f=el('form','')
+ f.innerHTML='<select><option>project</option><option>domain</option><option>document</option><option>memory</option><option>conversation</option><option>experiment</option></select><input required maxlength="120" placeholder="Name"><textarea placeholder="Text or notes"></textarea><button>Create</button>'
+ const [kind,title,body]=f.elements
+ kind.onchange=()=>body.placeholder=kind.value==='experiment'?'Pendulum length in metres (0.1–100)':'Text or notes'
+ f.onsubmit=async e=>{e.preventDefault();let id=await api('/nodes','POST',JSON.stringify({kind:kind.value,title:title.value,body:body.value,parent}));await refresh();inspect(id)}
+}
+$('#add').onclick=()=>create(null)
+$('#flat').onclick=e=>{flat=!flat;angle=0;e.target.textContent=flat?'3D':'2D';draw()}
+$('#search').oninput=e=>{draw();openPanel();for(const n of data.nodes.filter(n=>JSON.stringify(n).toLowerCase().includes(e.target.value.toLowerCase())))el('button',n.title,()=>inspect(n.id))}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,0]}
+canvas.onpointermove=e=>{if(!drag)return;let dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag=[e.clientX,e.clientY,drag[2]+Math.hypot(dx,dy)];if(flat||e.shiftKey){x+=dx;y+=dy}else{angle+=dx*.008;tilt+=dy*.008}draw()}
+canvas.onpointerup=e=>{if(drag&&drag[2]<5){let p=points.slice().reverse().find(p=>Math.hypot(p.X-e.clientX,p.Y-e.clientY)<Math.max(p.r,16));if(p)inspect(p.n.id)}drag=null}
+canvas.onwheel=e=>{zoom=Math.min(8,Math.max(.15,zoom*Math.exp(-e.deltaY*.001)));draw()}
+onresize=draw
+onkeydown=e=>{if($('dialog').open)return;if(e.key==='Escape'){x=y=angle=0;zoom=1;tilt=.25;panel.hidden=true;$('#search').value='';selected=0;draw()}if(e.key==='/'&&e.target===document.body){e.preventDefault();$('#search').focus()}}
+onunhandledrejection=e=>$('#err').textContent=e.reason
+</script>
