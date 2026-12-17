@@ -1,3 +1,4 @@
+import personal
 import asyncio
 import math
 import os
@@ -37,6 +38,8 @@ def init():
         """)
 
 
+        personal.install(c)
+
 def simulate(length):
     # Small-angle pendulum, velocity Verlet, 10 seconds in SI units.
     w2 = 9.80665 / length
@@ -54,6 +57,7 @@ def simulate(length):
 def step():
     with closing(db()) as c:
         with c:
+            personal.due(c)
             job = c.execute("""UPDATE nodes SET state='running' WHERE id=(
               SELECT id FROM nodes WHERE state='queued' ORDER BY id LIMIT 1)
               RETURNING id,body""").fetchone()
@@ -108,7 +112,7 @@ auth = [Depends(authorized)]
 def graph():
     with closing(db()) as c:
         return {table: [dict(row) for row in c.execute("SELECT * FROM "+table)]
-                for table in ("nodes", "links", "messages")}
+                for table in ("nodes", "links", "messages","revisions","agenda")} | {"profile":personal.profile(c)}
 
 
 class Node(BaseModel):
@@ -161,7 +165,17 @@ async def chat(key:int, request:Request):
     with closing(db()) as c:
         if not c.execute("SELECT id FROM nodes WHERE id=? AND kind='conversation'",(key,)).fetchone():
             raise HTTPException(404)
-        history = [dict(r) for r in c.execute("SELECT role,content FROM messages WHERE thread=? ORDER BY id DESC LIMIT 20",(key,))][::-1]
+        history = [dict(r) for r in c.execute("SELECT role,content FROM messages WHERE thread=? AND id NOT IN (SELECT message FROM local_turns) ORDER BY id DESC LIMIT 20",(key,))][::-1]
+        with c:
+            c.execute("BEGIN IMMEDIATE")
+            reply = personal.dispatch(c,prompt)
+            if reply:
+                for role, content in (("user",prompt),("assistant",reply)):
+                    mid = c.execute("INSERT INTO messages VALUES(NULL,?,?,?,?)",
+                                    (key,role,content,time.time())).lastrowid
+                    c.execute("INSERT INTO local_turns VALUES(?)",(mid,))
+                return "local"
+        history = personal.context(c,prompt,history)
     history.append(dict(role="user",content=prompt))
     async with httpx.AsyncClient(timeout=60,trust_env=False) as client:
         for model in filter(None,os.getenv("MODELS","").split(",")):
@@ -179,3 +193,22 @@ async def chat(key:int, request:Request):
         c.executemany("INSERT INTO messages VALUES(NULL,?,?,?,?)",
                       [(key,role,msg,time.time()) for role,msg in [("user",prompt),("assistant",answer)]])
     return model
+
+
+@app.put("/notes/{key}", dependencies=auth)
+def revise(key:int, note:personal.Note):
+    with closing(db()) as c, c:
+        personal.edit(c,key,note)
+
+
+@app.put("/profile", dependencies=auth)
+def configure(profile:personal.Profile):
+    with closing(db()) as c, c:
+        c.execute("INSERT OR REPLACE INTO profile VALUES(1,?)",(profile.model_dump_json(),))
+
+
+@app.post("/done/{key}", dependencies=auth)
+def complete(key:int):
+    with closing(db()) as c, c:
+        if not c.execute("UPDATE nodes SET state='done' WHERE kind='reminder' AND id=?", (key,)).rowcount:
+            raise HTTPException(404)
